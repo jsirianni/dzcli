@@ -614,30 +614,25 @@ func InspectEconomyCore(path string) ([]FileStatus, error) {
 	}
 
 	missionDir := filepath.Dir(cleanPath)
+	coreStatus := FileStatus{Path: cleanPath, Kind: "cfgeconomycore"}
 	limits, err := LoadLimitsDefinitions(missionDir)
 	if err != nil {
-		return nil, err
-	}
-
-	typeFiles := []string{filepath.Join(missionDir, "db", "types.xml")}
-	for _, ref := range economyCore.TypeFileRefs() {
-		typeFiles = append(typeFiles, filepath.Join(missionDir, ref.Folder, ref.Name))
-	}
-
-	statuses := make([]FileStatus, 0, len(typeFiles)+1)
-	statuses = append(statuses, FileStatus{
-		Path: cleanPath,
-		Kind: "cfgeconomycore",
-	})
-	for i, typeFile := range typeFiles {
-		status := FileStatus{
-			Path: typeFile,
-			Kind: "types",
+		if !economyCore.hostStock() || !errors.Is(err, os.ErrNotExist) {
+			return nil, err
 		}
-		if i == 0 {
+		addStatusWarning(&coreStatus, "host supplies cfglimitsdefinition.xml, limit references unchecked", WarningDetail{ManualOnly: true})
+	}
+	typeFiles := economyCore.TypeFiles(missionDir)
+	base := filepath.Join(missionDir, "db", "types.xml")
+	if typeFiles[0] != base {
+		addStatusWarning(&coreStatus, "host supplies db/types.xml, stock type collisions unchecked", WarningDetail{ManualOnly: true})
+	}
+	statuses := []FileStatus{coreStatus}
+	for _, typeFile := range typeFiles {
+		status := FileStatus{Path: typeFile, Kind: "types"}
+		if typeFile == base {
 			status.Kind = "base-types"
 		}
-
 		types, _, parseErr := ValidateTypesFile(typeFile, limits)
 		if parseErr != nil {
 			status.Err = parseErr
@@ -650,7 +645,10 @@ func InspectEconomyCore(path string) ([]FileStatus, error) {
 			occurrences := map[string]int{}
 			for _, entry := range types.Types {
 				occurrences[entry.Name]++
-				warnings := append(validateLimitReferences(entry, limits), validateRelationships(entry)...)
+				warnings := validateRelationships(entry)
+				if limits.Categories != nil {
+					warnings = append(validateLimitReferences(entry, limits), warnings...)
+				}
 				for _, warning := range warnings {
 					detail := warningRemediation(status.Kind, typeFile, warning)
 					if strings.Contains(warning, "has min greater than nominal") {
@@ -675,13 +673,32 @@ func InspectEconomyCore(path string) ([]FileStatus, error) {
 	}
 
 	addTypeIdentityWarnings(statuses)
+	if economyCore.hostStock() {
+		for _, block := range economyCore.CEs {
+			for _, ref := range block.Files {
+				var validate statusValidator
+				switch ref.Type {
+				case "events":
+					validate = ValidateEventsFile
+				case "spawnabletypes":
+					validate = ValidateSpawnableTypesFile
+				default:
+					continue
+				}
+				path := filepath.Join(missionDir, block.Folder, ref.Name)
+				_, fileErr := validate(path)
+				statuses = append(statuses, FileStatus{Path: path, Kind: ref.Type, Err: fileErr})
+			}
+		}
+	}
 
 	return statuses, nil
 }
 
 type EconomyCore struct {
-	XMLName xml.Name
-	CEs     []CEBlock `xml:"ce"`
+	Comments string `xml:",comment"`
+	XMLName  xml.Name
+	CEs      []CEBlock `xml:"ce"`
 }
 
 type CEBlock struct {
@@ -714,6 +731,29 @@ func ParseEconomyCoreFile(path string) (EconomyCore, error) {
 	}
 
 	return core, nil
+}
+
+// Only an explicitly marked core with custom types may rely on host stock.
+func (core EconomyCore) hostStock() bool {
+	for _, line := range strings.Split(core.Comments, "\n") {
+		if strings.TrimSpace(line) == "dzcli:host-stock" {
+			return len(core.TypeFileRefs()) > 0
+		}
+	}
+	return false
+}
+
+// TypeFiles returns local type files in load order for validation, queries and edits.
+func (core EconomyCore) TypeFiles(dir string) []string {
+	base := filepath.Join(dir, "db", "types.xml")
+	var paths []string
+	if _, err := os.Stat(base); !core.hostStock() || !errors.Is(err, os.ErrNotExist) {
+		paths = append(paths, base)
+	}
+	for _, ref := range core.TypeFileRefs() {
+		paths = append(paths, filepath.Join(dir, ref.Folder, ref.Name))
+	}
+	return paths
 }
 
 func (core EconomyCore) TypeFileRefs() []TypeFileRef {
@@ -1792,7 +1832,7 @@ func parseEventSpawnsRoot(decoder *xml.Decoder, root xml.StartElement, names map
 
 func parseEventSpawnEvent(decoder *xml.Decoder, start xml.StartElement, names map[string]bool, errs *ValidationErrors) error {
 	name := attrValue(start, "name")
-	hasSpawnData := false
+	hasSpawnData, stockPlaceholder, hasChildren := false, false, false
 	if strings.TrimSpace(name) == "" {
 		addValidationError(errs, "cfgeventspawns event missing name")
 	} else {
@@ -1804,7 +1844,12 @@ func parseEventSpawnEvent(decoder *xml.Decoder, start xml.StartElement, names ma
 			return err
 		}
 		switch value := token.(type) {
+		case xml.Comment:
+			if strings.TrimSpace(string(value)) == "dzcli:stock-placeholder" && !strings.HasPrefix(strings.ToLower(name), "vehicle") {
+				stockPlaceholder = true
+			}
 		case xml.StartElement:
+			hasChildren = true
 			if value.Name.Local == "pos" {
 				hasSpawnData = true
 				validateEventSpawnPos(value, name, errs)
@@ -1818,7 +1863,7 @@ func parseEventSpawnEvent(decoder *xml.Decoder, start xml.StartElement, names ma
 			}
 		case xml.EndElement:
 			if value.Name.Local == start.Name.Local {
-				if !hasSpawnData {
+				if !hasSpawnData && (!stockPlaceholder || hasChildren) {
 					addValidationError(errs, "event %q requires at least one pos or zone", name)
 				}
 				return nil

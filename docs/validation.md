@@ -40,6 +40,8 @@ Validate a whole mission economy folder:
 dzcli validate economy ./mpmissions/dayzOffline.chernarusplus
 ```
 
+See [host-supplied stock files](economy.md#host-supplied-stock-files) for the explicit overlay mode when the repository contains a core and custom types but omits vanilla files.
+
 Validate a `cfgeconomycore.xml` file:
 
 ```sh

@@ -88,6 +88,8 @@ dzcli validate xml ./mpmissions/dayzOffline.chernarusplus/db/types.xml
 dzcli validate xml ./mpmissions/dayzOffline.chernarusplus
 ```
 
+For repositories that track custom types and leave stock files on the host, see [host-supplied stock files](docs/economy.md#host-supplied-stock-files).
+
 Economy validation checks the full mission-root economy and requires `cfgeconomycore.xml`; use `dzcli validate xml <file-or-dir>` for XML well-formedness checks on partial economy folders.
 
 Preview an economy type update without writing the file:

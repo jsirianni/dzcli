@@ -437,12 +437,7 @@ func economyTypeFiles(file string, economyCore string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	missionDir := filepath.Dir(filepath.Clean(economyCore))
-	files := []string{filepath.Join(missionDir, "db", "types.xml")}
-	for _, ref := range core.TypeFileRefs() {
-		files = append(files, filepath.Join(missionDir, ref.Folder, ref.Name))
-	}
-	return files, nil
+	return core.TypeFiles(filepath.Dir(economyCore)), nil
 }
 
 func economyTypesTargetPath(file string, economyCore string) string {
