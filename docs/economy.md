@@ -6,6 +6,23 @@ Add `--output json` to any economy command for a stable envelope. Listings retur
 
 Validation output uses compact warning groups by default once three or more similar warnings repeat. Compact JSON emits grouped warning diagnostics with counts and limited example items. Use `dzcli validate --warnings full economy ...` to print or emit every economy warning and remediation command individually.
 
+## Host-supplied stock files
+
+For a mission overlay with vanilla files supplied by the server, place this comment directly inside the existing economy core alongside your custom file registrations. Retain the mission's classes and defaults.
+
+```xml
+<!-- dzcli:host-stock -->
+<ce folder="custom">
+    <file name="types_dsg.xml" type="types"/>
+    <file name="events_dsg.xml" type="events"/>
+    <file name="attachments.xml" type="spawnabletypes"/>
+</ce>
+```
+
+The marker requires a registered types file. Validation reports missing stock `db/types.xml` and `cfglimitsdefinition.xml` as warnings. It still checks any present stock files and requires each registered types, events and spawnabletypes file. Type queries and edits through `--cfgeconomycore` search the available local files. Validate a copy overlaid on the full stock mission to check stock type collisions and limit references before rollout.
+
+For an intentionally empty stock nonvehicle entry in `cfgeventspawns.xml`, preserve it with `<event name="AnimalDog"><!-- dzcli:stock-placeholder --></event>`. This comment has no effect on vehicle events or the validation of position and zone data.
+
 ## Inspect Types
 
 List all type names in a `types.xml` file:

@@ -190,11 +190,7 @@ func ResolveTypesFileForType(economyCorePath string, typeName string) (string, e
 	if err != nil {
 		return "", err
 	}
-	missionDir := filepath.Dir(filepath.Clean(economyCorePath))
-	typeFiles := []string{filepath.Join(missionDir, "db", "types.xml")}
-	for _, ref := range core.TypeFileRefs() {
-		typeFiles = append(typeFiles, filepath.Join(missionDir, ref.Folder, ref.Name))
-	}
+	typeFiles := core.TypeFiles(filepath.Dir(economyCorePath))
 
 	var matches []string
 	for _, path := range typeFiles {
